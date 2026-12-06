@@ -359,7 +359,8 @@ async function call(action,params){
   let r;
   if(action==="all"||action==="rev")r=await fetch(`${API}?action=${action}&key=${encodeURIComponent(KEY)}`);
   else r=await fetch(API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,key:KEY,...(params||{})})});
-  const j=await r.json();if(!j.ok)throw new Error(j.error||"錯誤");return j.data;
+  const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error(/accounts\.google|ServiceLogin|登入|Sign in/i.test(t)?"需要登入：部署的「誰可以存取」要選「所有人」":/authoriz|授權|permission/i.test(t)?"還沒授權：請在 Apps Script 執行一次 setup":"Apps Script 回傳的不是資料（HTTP "+r.status+"）")}
+  if(!j.ok)throw new Error(j.error||"錯誤");return j.data;
 }
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let rT2;const soon=()=>{clearTimeout(rT2);rT2=setTimeout(refresh,500)};
@@ -594,7 +595,7 @@ async function refresh(){
   if(busy)return;busy=true;
   try{const r=await call("all");items=r.items||[];meta=r.meta||{};rev=r.rev;setStatus("已同步 · 約每 10 秒自動更新");render();
     if(first){first=false;if(!me)pickMe()}}
-  catch(e){const m=String(e&&e.message||"");if(m==="offline"){setStatus("",0);$("#connect").classList.remove("hide");if(first){first=false;render()}}else setStatus(/KEY/.test(m)?m:"連不上試算表，稍後會自動重試…",1)}
+  catch(e){const m=String(e&&e.message||"");if(m==="offline"){setStatus("",0);$("#connect").classList.remove("hide");if(first){first=false;render()}}else setStatus("連不上試算表："+(/Failed to fetch|NetworkError|Load failed/i.test(m)?"連線被擋下，通常是部署的存取權不是「所有人」，或網址不是 /exec 結尾":m.slice(0,90)),1)}
   busy=false;
 }
 async function poll(){if(document.hidden||$("#sheetRoot").innerHTML)return;try{const r=await call("rev");if(r!==rev)refresh()}catch(e){}}
