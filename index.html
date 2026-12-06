@@ -445,7 +445,7 @@ const PRICE=/(?:¥|￥|JPY)\s*([\d,，]{2,7})|([\d,，]{2,7})\s*(?:円|日圓|�
 const clean=s=>s.replace(/#[^\s#]+/g,"").replace(/[\u{1F000}-\u{1FAFF}☀-➿️‍]/gu,"").replace(/\s{2,}/g," ").trim();
 const ALIAS=[["唐吉","唐吉訶德"],["吉訶德","唐吉訶德"],["驚安","唐吉訶德"],["ドン","唐吉訶德"],["松本","松本清"],["マツキヨ","松本清"],["ビック","Bic Camera"],["大國","大國藥妝"],["大国","大國藥妝"]];
 const storeOf=t=>{const l=t.toLowerCase();const a=ALIAS.find(([k])=>l.includes(k.toLowerCase()));return a?a[1]:(STORES.find(s=>l.includes(s.toLowerCase()))||"")};
-const ADDR=/(東京都|[都道府県縣]\S*[区區市町村]).*\d|\d+丁目|\d+-\d+-\d+/;
+const ADDR=/〒\s?\d{3}-?\d{4}|(東京都|[都道府県縣]\S*[区區市町村]).*[0-9０-９]|[0-9０-９]+丁目|\d+-\d+-\d+/;
 function ocrClean(txt){
   const CJK="[\\u3000-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]";
   return String(txt).split(/\r?\n/).map(l=>{let x=l;for(let i=0;i<3;i++)x=x.replace(new RegExp("("+CJK+")\\s+(?="+CJK+")","g"),"$1");
@@ -463,6 +463,7 @@ async function ocrOne(file,say){
 // 社群描述常把換行壓成空白：在常見的清單符號前補回換行
 function splitFlat(t){t=String(t);if(t.split("\n").length>3)return t;
   return t.replace(/\s*(?=📍|✅|☑|✔|✨|⭐|🔸|🔹|▪|▶|➤|👉|・|•|【|[①-⑳]|(?<=^|[^\d.,])\d{1,2}[.、)）]\s?(?!\d))/gu,"\n").replace(/\s*(?=#[^\s#]+)/,"\n").trim()}
+const isMaps=u=>/google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(String(u||""));
 function mapsName(url){try{const u=new URL(url);if(!/google\.|goo\.gl/.test(u.hostname))return"";const m=u.pathname.match(/\/place\/([^/]+)/);if(m)return decodeURIComponent(m[1]).replace(/\+/g," ");return u.searchParams.get("q")||""}catch(e){return""}}
 function ruleParse(k,text,url){
   const out=[];let area="",where="";const add=o=>{if(o.title&&!out.some(x=>x.title===o.title))out.push(o);return o};
@@ -484,6 +485,7 @@ function ruleParse(k,text,url){
     if(t.length<=6&&k==="spot"&&ar&&t.replace(ar,"").length<=2){area=ar;continue} // 小標題：地區
     if(t.length>36||(/[，。,！？!?]/.test(t)&&t.length>16)){if(last){const f=k==="spot"?"tips":"note";last[f]=((last[f]||"")+(last[f]?" ":"")+t).slice(0,200)}continue}
     if(t.length<2)continue;
+    if(/^(google\s*(地圖|地图|maps|マップ)|instagram|threads|facebook|youtube|小紅書|小红书|抖音|tiktok)$/i.test(t))continue;
     if(!price&&/懶人包|整理|必買|必吃|必去|必逛|推薦清單|景點推薦|美食地圖|攻略|合集|分享給|清單|一日遊|行程$|自由行|\d+天\d*夜?|TOP\s*\d|top\s*\d/i.test(t)&&!/[店館寺社]$/.test(t))continue;
     if(k==="spot"){const c=(CATK.find(([,re])=>re.test(t))||[""])[0];last=add({title:t.slice(0,80),cat:c,area:ar||area,price,tips:""})}
     else last=add({title:t.slice(0,80),where:st||where,price,qty:1,note:""});
@@ -530,7 +532,16 @@ document.querySelectorAll("[data-imp]").forEach(box=>{
     if(url&&!mapsName(url)){
       b.disabled=true;b.textContent="讀取連結中…";out.innerHTML=`<p class="sub">正在讀取連結內容…</p>`;
       try{const r=await call("link",{url});
-        if(mapsName(r.finalUrl))url=r.finalUrl;
+        if(isMaps(url)||isMaps(r.finalUrl)){
+          // Google 地圖連結：只取店名和地址，不把頁面上的「Google 地圖」等字當成地點
+          let fu=r.finalUrl;try{const c=new URL(fu).searchParams.get("continue");if(c)fu=c}catch(e){}
+          const name=(mapsName(fu)||String(r.title||"").replace(/\s*[-–·|]\s*Google\s*(地圖|地图|Maps|マップ).*$/i,"")).trim();
+          b.disabled=false;b.textContent=C.go;
+          if(!name||/^Google/i.test(name)){out.innerHTML=`<p class="sub">讀不到這個地圖連結的店名，請用「手動新增」輸入。</p>`;return}
+          const addr=ADDR.test(r.desc||"")?String(r.desc).slice(0,120):"";
+          const extra=text.trim()?ruleParse(k,text,""):[];
+          found=[k==="buy"?{title:name,where:"",price:0,qty:1,note:addr}:{title:name,cat:(CATK.find(([,re])=>re.test(name))||[""])[0],area:AREAS.find(a=>(name+addr).includes(a))||"",address:addr,price:0,tips:""}].concat(extra.filter(x=>x.title!==name));
+          url=fu;show(true);return}
         const got=[r.desc,r.text].filter(x=>x&&x.length>8&&!/^(log ?in|sign ?up|登入|登录|instagram|threads)/i.test(x.trim())).join("\n");
         if(got){text=(text.trim()?text+"\n":"")+splitFlat(got);if(!q(".i-text").value.trim())q(".i-text").value=splitFlat(got).slice(0,3000)}
         else if(!mapsName(r.finalUrl))note=/instagram|threads|facebook|xiaohongshu|xhslink|tiktok|douyin/i.test(r.finalUrl)?"這則貼文需要登入才看得到，讀不到內容。請把貼文文字複製貼上，或用截圖辨識。":"這個連結讀不到內容，請把文字貼上或用截圖辨識。";
