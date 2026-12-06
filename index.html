@@ -472,6 +472,7 @@ function ruleParse(k,text,url){
   for(let raw of String(text).split(/\r?\n|(?<=[。！!])\s*/)){
     if(!raw.trim()||/^\s*#/.test(raw.trim())&&!/[^#\s]/.test(raw.replace(/#[^\s#]+/g,"")))continue;
     const pin=/📍|地址|住所|address/i.test(raw);
+    const marked=/^\s*(?:[📍✅☑✔✨⭐🔸🔹▪▶➤👉・•◆◇★☆■□●○※]|\d{1,2}[.、)）]|[①-⑳])/u.test(raw);
     let t=clean(raw.replace(STRIP,"").replace(NUM,"").replace(STRIP,""));if(!t)continue;
     let price=0;const pm=t.match(PRICE);if(pm){price=+String(pm[1]||pm[2]).replace(/[,，]/g,"");t=t.replace(pm[0],"").replace(/[\s:：/｜|\-–(（)）]+$/,"").trim()}
     const lab=t.match(/^(地址|住所|營業時間|時間|價格|價錢|售價|地點|交通|購買地點|在哪買|area|address|hours)\s*[:：]\s*(.*)$/i);
@@ -483,6 +484,15 @@ function ruleParse(k,text,url){
     if(k==="spot"&&last&&ADDR.test(t)){last.address=(t.includes("東京都")?t.slice(t.indexOf("東京都")):t.replace(/^.{0,2}?(?=[\u4e00-\u9fff]{2,3}[都道府県縣])/,"")).replace(/^(地址|住所)\s*[:：]?\s*/,"");if(ar&&!last.area)last.area=ar;continue}
     if(t.length<=10&&k==="buy"&&st&&!price){where=st;continue}           // 小標題：店名
     if(t.length<=6&&k==="spot"&&ar&&t.replace(ar,"").length<=2){area=ar;continue} // 小標題：地區
+    const mk=(title,tip,pr)=>{title=title.trim().slice(0,80);const a2=AREAS.find(a=>(title+tip).includes(a));
+      return k==="spot"?{title,cat:(CATK.find(([,re])=>re.test(title))||[""])[0],area:a2||area,price:pr||0,tips:tip.slice(0,200)}:{title,where:storeOf(title+tip)||where,price:pr||0,qty:1,note:tip.slice(0,200)}};
+    const nl=t.match(/^(店名|店家|名稱|景點|餐廳|地點名稱|商品|品名)\s*[:：]\s*(.+)$/);
+    if(nl){if(k==="buy"&&/店名|店家/.test(nl[1])){where=storeOf(nl[2])||nl[2].slice(0,30);continue}last=add(mk(nl[2],"",price));continue}
+    // 文章裡用「」『』框起來的店名、景點名
+    const br=[...t.matchAll(/[「『]([^「」『』，。！？]{2,25})[」』]/g)].map(m=>m[1].trim()).filter(x=>!/^(google|instagram)/i.test(x));
+    if(br.length&&(t.length>12||!marked)){for(const b of br)last=add(mk(b,t.length>b.length+4?t:"",br.length===1?price:0));continue}
+    // 有清單符號但後面接了說明：「📍淺草今半，必點午間套餐…」→ 名稱＋說明
+    if(marked){const ix=t.search(/[，,。！!｜|：:（(]/);if(ix>=2&&ix<=30&&t.length>ix+3){last=add(mk(t.slice(0,ix),t.slice(ix+1),price));continue}}
     if(t.length>36||(/[，。,！？!?]/.test(t)&&t.length>16)){if(last){const f=k==="spot"?"tips":"note";last[f]=((last[f]||"")+(last[f]?" ":"")+t).slice(0,200)}continue}
     if(t.length<2)continue;
     if(/^(google\s*(地圖|地图|maps|マップ)|instagram|threads|facebook|youtube|小紅書|小红书|抖音|tiktok)$/i.test(t))continue;
