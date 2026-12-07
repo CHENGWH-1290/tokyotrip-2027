@@ -243,7 +243,7 @@ footer{color:var(--mute);font-size:13px;text-align:center;padding:24px 16px 40px
 </style>
 <div id="sheetRoot"></div>
 <div id="toastRoot"></div>
-<footer class="wrap"><p>資料存在 Google 試算表，約每 10 秒自動同步。家人不需要登入。</p><button class="ghost" id="shareBtn" type="button">複製給家人的連結</button> <span id="shareMsg"></span></footer>
+<footer class="wrap"><p>資料存在 Google 試算表，約每 10 秒自動同步。家人不需要登入。</p><button class="ghost" id="shareBtn" type="button">複製給家人的連結</button> <span id="shareMsg"></span><p class="sub" id="caps" style="justify-content:center;margin-top:8px"></p></footer>
 
 <script>
 {
@@ -570,7 +570,7 @@ document.querySelectorAll("[data-imp]").forEach(box=>{
   });
   b.onclick=async()=>{url=q(".i-url").value.trim();let text=q(".i-text").value;
     if(!url&&!text.trim()){out.innerHTML=`<p class="sub">請先貼上連結、貼文文字或截圖。</p>`;return}
-    let note="",blockedSocial=false;const hint=text.replace(/https?:\/\/\S+/g,"").trim();
+    let note="",blockedSocial=false,apifyNote="";const hint=text.replace(/https?:\/\/\S+/g,"").trim();
     {const m=url.match(/https?:\/\/[^\s，,]+/);if(m)url=m[0];else if(url)url="https://"+url.replace(/^\w+:\/\//,"")}
     // IG／小紅書／TikTok：用 Apify 讀取完整內文與圖片（像 Yaay 一樣），再交給 AI 判斷重點
     if(url&&scrapeOn&&/instagram\.com|xiaohongshu\.com|xhslink\.|tiktok\.com/i.test(url)){
@@ -591,8 +591,8 @@ document.querySelectorAll("[data-imp]").forEach(box=>{
           text=full;url=url;b.disabled=false;b.textContent=C.go;
           found=ruleParse(k,splitFlat(text),"");if(found.length){show(true);return}
           out.innerHTML=`<p class="sub">讀到貼文了，內文已放進下面的框，但沒整理出${C.noun}。</p>`;return}
-        note=`${site}讀取服務這次沒讀到內容${r.error?"（"+r.error+"）":""}，改用其他方式試試。`;
-      }catch(err){note="讀取服務暫時不能用（"+String(err.message||err).slice(0,50)+"），改用其他方式試試。"}
+        apifyNote=`［Apify］${site}讀取服務這次沒讀到內容${r.error?"（"+r.error+"）":""}。`;
+      }catch(err){apifyNote="［Apify］讀取服務失敗："+String(err.message||err).slice(0,90)+"。"}
       b.disabled=false;b.textContent=C.go;
     }
     if(url&&!mapsName(url)){
@@ -614,6 +614,8 @@ document.querySelectorAll("[data-imp]").forEach(box=>{
         else if(!mapsName(r.finalUrl)){blockedSocial=/instagram|threads|facebook|xiaohongshu|xhslink|tiktok|douyin/i.test(r.finalUrl);note=blockedSocial?`${host(r.finalUrl)||"這個網站"}擋住了外部讀取（要登入才看得到），所以讀不到貼文。請改按「上傳截圖」傳貼文截圖${aiOn?"，AI 會直接看圖整理":""}；或在 App 裡長按貼文文字複製，貼到下面的框裡。`:"這個連結讀不到內容，請把文字貼上或用截圖辨識。"}
       }catch(e){note=String(e&&e.message)==="offline"?"還沒連上旅行資料，不能讀連結。":"讀取連結失敗，請把文字貼上或用截圖辨識。"}
       b.disabled=false;b.textContent=C.go;
+      if(apifyNote)note=apifyNote+" "+note;
+      else if(blockedSocial&&!scrapeOn)note+=" （社群讀取服務沒有開啟：Code.gs 的 APIFY_TOKEN 是空的，或還沒部署新版本）";
       if(blockedSocial&&aiOn){
         b.disabled=true;out.innerHTML=`<p class="sub">${esc(host(url)||"這個網站")}擋住了外部讀取，改請 Gemini 用 Google 搜尋找這則貼文…（約 10–40 秒）</p>`;
         try{const w=await call("ai",{kind:k==="plan"?"spot":k,url,text:hint,web:true});
@@ -720,7 +722,7 @@ const scBtn=null&&(()=>{
 let first=true,busy=false;
 async function refresh(){
   if(busy)return;busy=true;
-  try{const r=await call("all");items=r.items||[];meta=r.meta||{};rev=r.rev;aiOn=!!r.ai;scrapeOn=!!r.scrape;document.querySelectorAll(".ai-hint").forEach(x=>x.classList.toggle("hide",!aiOn));setStatus("已同步 · 約每 10 秒自動更新");render();
+  try{const r=await call("all");items=r.items||[];meta=r.meta||{};rev=r.rev;aiOn=!!r.ai;scrapeOn=!!r.scrape;$("#caps").textContent=`AI 整理：${aiOn?"已開啟":"未開啟"} · 社群連結讀取：${scrapeOn?"已開啟":"未開啟"}`;document.querySelectorAll(".ai-hint").forEach(x=>x.classList.toggle("hide",!aiOn));setStatus("已同步 · 約每 10 秒自動更新");render();
     if(first){first=false;if(!me)pickMe();else handleShare()}}
   catch(e){const m=String(e&&e.message||"");if(m==="offline"){setStatus("",0);$("#connect").classList.remove("hide");if(first){first=false;render()}}else setStatus("連不上試算表："+(/Failed to fetch|NetworkError|Load failed/i.test(m)?"連線被擋下，通常是部署的存取權不是「所有人」，或網址不是 /exec 結尾":m.slice(0,90)),1)}
   busy=false;
