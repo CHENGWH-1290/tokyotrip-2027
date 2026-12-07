@@ -96,7 +96,9 @@ button{cursor:pointer}button:disabled{opacity:.55;cursor:default}
 .sub{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;margin-top:2px}
 .note{font-size:14px;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
 .pin::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--shu);margin-right:5px;vertical-align:1px}
-.tag{font-size:12px;border-radius:6px;padding:1px 7px;background:var(--shu-bg);color:var(--shu);font-weight:500}
+.tag{--tc:var(--shu);font-size:12px;border-radius:6px;padding:1px 7px;background:color-mix(in srgb,var(--tc) 14%,transparent);color:var(--tc);font-weight:500;white-space:nowrap}
+:root[data-theme=dark] .tag{color:color-mix(in srgb,var(--tc) 55%,#fff)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .tag{color:color-mix(in srgb,var(--tc) 55%,#fff)}}
 .empty{padding:28px 18px;text-align:center;color:var(--mute);border:1.5px dashed var(--line);border-radius:14px;margin:14px 0}
 .empty p{margin:0 0 10px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
@@ -206,6 +208,7 @@ details.imp[open]>summary{margin-bottom:6px}
     </details>
     <div class="tools">
       <div class="seg" id="shopScope"><button data-s="me" aria-pressed="true">我的清單</button><button data-s="all" aria-pressed="false">全家</button></div>
+      <div class="seg" id="shopGroup"><button data-g="cat" aria-pressed="true">依類別</button><button data-g="where" aria-pressed="false">依店家</button><button data-g="who" aria-pressed="false">依人</button></div>
       <div class="seg" id="shopFilter"><button data-f="all" aria-pressed="true">全部</button><button data-f="todo" aria-pressed="false">還沒買</button></div>
     </div>
     <div class="sum">
@@ -245,7 +248,7 @@ footer{color:var(--mute);font-size:13px;text-align:center;padding:24px 16px 40px
 <script>
 {
 const DAYS=["2027-01-10","2027-01-11","2027-01-12","2027-01-13","2027-01-14"];
-const WK="日一二三四五六",CATS=["景點","美食","咖啡甜點","購物","體驗","其他"],MODES=["步行","電車","地鐵","巴士","計程車"];
+const WK="日一二三四五六",CATS=["景點","餐廳","咖啡甜點","購物","體驗","住宿交通","其他"],BCATS=["藥妝","零食食品","娃娃玩具","伴手禮","日用品","服飾配件","電器","其他"],MODES=["步行","電車","地鐵","巴士","計程車"];
 const DEF_RATE=0.209,DEF_NOTE="台銀現金賣出 12/4";
 const $=s=>document.querySelector(s);
 // 刻意拆開寫，避免 Google Apps Script 把實體字元先解碼而弄壞程式
@@ -259,7 +262,7 @@ const COLORS=["#d43f2b","#2f6db5","#2d6a4f","#8a4fbf","#c47a12","#1f7a8c"];
 const hue=id=>{let h=0;for(const c of String(id))h=(h*31+c.charCodeAt(0))>>>0;return COLORS[h%COLORS.length]};
 const host=u=>{try{const h=new URL(u).hostname.replace(/^www\./,"");return /instagram/.test(h)?"Instagram":/threads/.test(h)?"Threads":/xiaohongshu|xhslink/.test(h)?"小紅書":/youtu/.test(h)?"YouTube":/tiktok/.test(h)?"TikTok":/facebook|fb\./.test(h)?"Facebook":/google|goo\.gl/.test(h)?"Google 地圖":h}catch(e){return""}};
 
-let me="",canWrite=true,items=[],meta={},rev="",view="plan",day=DAYS[0],spotF="open",spotC="",shopS="me",shopF="all",live=false;
+let me="",canWrite=true,items=[],meta={},rev="",view="plan",day=DAYS[0],spotF="open",spotC="",shopS="me",shopG="cat",shopF="all",live=false;
 
 {const t=new Date();const a=new Date(t.getFullYear(),t.getMonth(),t.getDate());const n=Math.round((new Date(2027,0,10)-a)/864e5);
  $("#cd").innerHTML=n>0?`還有 <b class="num">${n}</b> 天`:n>-5?"旅行中":"回憶收藏中";
@@ -297,7 +300,7 @@ function renderPlan(spots){
     const leg=i?`<li class="leg"><span class="rail"></span><button data-leg="${esc(p.id)}" ${canWrite?"":"disabled"}>${t.min?`<span>${esc(t.mode||"移動")}</span><b>${esc(t.min)} 分</b>${t.note?`<span class="q">${esc(t.note)}</span>`:""}`:`<span class="q">＋ 填交通方式與時間</span>`}</button></li>`:"";
     return leg+`<li><div class="tm${p.time?"":" none"} stop">${p.time?esc(p.time):"未定時間"}</div>
     <div class="stop"><button class="row" data-edit="${esc(p.id)}"><div class="ttl">${esc(p.title)}</div>
-    <div class="sub">${p.cat?`<span class="tag">${esc(p.cat)}</span>`:""}${p.area?`<span class="pin">${esc(p.area)}</span>`:""}${p.hours?`<span>${esc(p.hours)}</span>`:""}${+p.price?`<span>${yen(p.price)}（${twd(p.price)}）</span>`:""}</div>
+    <div class="sub">${ctag(catOfS(p))}${p.area?`<span class="pin">${esc(p.area)}</span>`:""}${p.hours?`<span>${esc(p.hours)}</span>`:""}${+p.price?`<span>${yen(p.price)}（${twd(p.price)}）</span>`:""}</div>
     ${p.tips?`<div class="note">${esc(p.tips)}</div>`:""}</button></div></li>`}).join("");
 }
 
@@ -306,13 +309,13 @@ const byVotes=(a,b)=>(b.votes||[]).length-(a.votes||[]).length||(b.at||0)-(a.at|
 const SUGG=["淺草寺・雷門","澀谷 SHIBUYA SKY","築地場外市場","明治神宮","上野阿美橫町","東京晴空塔","teamLab Planets","吉卜力美術館"];
 function renderSpots(spots){
   for(const b of $("#spotFilter").children)b.setAttribute("aria-pressed",b.dataset.f===spotF);
-  const cats=[...new Set(spots.map(s=>s.cat).filter(Boolean))];
+  const cats=CATS.filter(c=>spots.some(s=>catOfS(s)===c));
   $("#spotCat").classList.toggle("hide",cats.length<2);
   $("#spotCat").innerHTML=[`<button data-c="" aria-pressed="${!spotC}">全部類型</button>`].concat(cats.map(c=>`<button data-c="${esc(c)}" aria-pressed="${spotC===c}">${esc(c)}</button>`)).join("");
-  const list=spots.filter(p=>(spotF==="all"||!p.day)&&(!spotC||p.cat===spotC)).sort(byVotes);
+  const list=spots.filter(p=>(spotF==="all"||!p.day)&&(!spotC||catOfS(p)===spotC)).sort(byVotes);
   $("#spotList").innerHTML=list.length?list.map(p=>{const v=p.votes||[];const mine=v.includes(me||"me");const l=p.day&&dLabel(p.day);const u=safeUrl(p.url);
     return `<div class="card"><div><button class="row" data-edit="${esc(p.id)}"><div class="ttl">${esc(p.title)}</div>
-      <div class="sub">${p.cat?`<span class="tag">${esc(p.cat)}</span>`:""}${p.area?`<span class="pin">${esc(p.area)}</span>`:""}${p.by?`<span>${esc(nm(p.by))}收藏</span>`:""}${l?`<span class="sched">已排 ${l.m}/${l.dd}${p.time?" "+esc(p.time):""}</span>`:""}</div>
+      <div class="sub">${ctag(catOfS(p))}${p.area?`<span class="pin">${esc(p.area)}</span>`:""}${p.by?`<span>${esc(nm(p.by))}收藏</span>`:""}${l?`<span class="sched">已排 ${l.m}/${l.dd}${p.time?" "+esc(p.time):""}</span>`:""}</div>
       ${p.hours||+p.price?`<div class="sub">${p.hours?`<span>${esc(p.hours)}</span>`:""}${+p.price?`<span>${yen(p.price)}（${twd(p.price)}）</span>`:""}</div>`:""}
       ${p.tips?`<div class="note">${esc(p.tips)}</div>`:""}</button>
       <div class="cardacts">${u?`<a class="src" href="${esc(u)}" target="_blank" rel="noopener">看原貼文${p.src?" · "+esc(p.src):""}</a>`:""}
@@ -335,14 +338,17 @@ function renderShop(buys){
   $("#s-bud").textContent=yen(tot);$("#s-bud2").textContent="≈ "+twd(tot);$("#s-left").textContent=yen(left);$("#s-left2").textContent="≈ "+twd(left);
   const list=scoped.filter(b=>shopF==="all"||!b.done);
   if(!list.length){$("#shopList").innerHTML=`<div class="empty"><p>${scoped.length?"全部買齊了！":shopS==="me"?"你的清單是空的。藥妝、零食、要幫親友帶的東西都可以加進來。":"家人都還沒加購物項目。"}</p></div>`;return}
-  const key=b=>shopS==="all"?(b.by?nm(b.by)+"的清單":"未署名"):(b.where||"還沒決定在哪買");
+  for(const x of $("#shopGroup").children){x.setAttribute("aria-pressed",x.dataset.g===shopG);if(x.dataset.g==="who")x.classList.toggle("hide",shopS!=="all")}
+  const g=shopG==="who"&&shopS!=="all"?"cat":shopG;
+  const key=b=>g==="who"?(b.by?nm(b.by)+"的清單":"未署名"):g==="where"?(b.where||"還沒決定在哪買"):catOfB(b);
   const groups={};list.forEach(b=>(groups[key(b)]||(groups[key(b)]=[])).push(b));
-  const order=Object.keys(groups).sort((a,b)=>(a==="我的清單"?-1:b==="我的清單"?1:a.localeCompare(b)));
-  $("#shopList").innerHTML=order.map(g=>{const arr=groups[g].sort((a,b)=>(a.done-b.done)||(a.at||0)-(b.at||0));const sub=arr.reduce((s,b)=>s+amt(b),0);
-    return `<div class="grpbox"><div class="grp">${esc(g)}<span>${arr.length} 項${sub?" · "+yen(sub)+" ≈ "+twd(sub):""}</span></div><ul class="shop">${arr.map(b=>`<li class="${b.done?"done":""}">
+  const rank=x=>g==="cat"?BCATS.indexOf(x):(x==="我的清單"?-1:/^還沒|未署名/.test(x)?999:0);
+  const order=Object.keys(groups).sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b));
+  $("#shopList").innerHTML=order.map(gname=>{const arr=groups[gname].sort((a,b)=>(a.done-b.done)||(a.at||0)-(b.at||0));const sub=arr.reduce((s,b)=>s+amt(b),0);
+    return `<div class="grpbox"><div class="grp">${g==="cat"?ctag(gname):esc(gname)}<span>${arr.length} 項${sub?" · "+yen(sub)+" ≈ "+twd(sub):""}</span></div><ul class="shop">${arr.map(b=>`<li class="${b.done?"done":""}">
       <button class="ck" data-tick="${esc(b.id)}" aria-pressed="${!!b.done}" aria-label="已買 ${esc(b.title)}" ${canWrite?"":"disabled"}><i></i></button>
       <button class="row" data-edit="${esc(b.id)}"><div class="ttl">${esc(b.title)} ${+b.qty>1?`<span class="qty">×${esc(b.qty)}</span>`:""}</div>
-      <div class="sub">${b.must?`<span class="tag">必買</span>`:""}${shopS==="all"&&b.where?`<span class="pin">${esc(b.where)}</span>`:""}${b.forWho?`<span>幫${esc(b.forWho)}</span>`:""}${b.note?`<span>${esc(b.note)}</span>`:""}</div></button>${safeUrl(b.url)?`<a class="src" style="grid-column:2;justify-self:start" href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener">看原貼文</a>`:""}
+      <div class="sub">${g!=="cat"?ctag(catOfB(b)):""}${b.must?`<span class="tag">必買</span>`:""}${shopS==="all"&&b.where?`<span class="pin">${esc(b.where)}</span>`:""}${b.forWho?`<span>幫${esc(b.forWho)}</span>`:""}${b.note?`<span>${esc(b.note)}</span>`:""}</div></button>${safeUrl(b.url)?`<a class="src" style="grid-column:2;justify-self:start" href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener">看原貼文</a>`:""}
       <span class="yen">${amt(b)?yen(amt(b))+`<small>${twd(amt(b))}</small>`:""}</span></li>`).join("")}</ul></div>`}).join("");
 }
 function fx(){const v=+$("#fx-y").value||0;$("#fx-out").textContent="≈ "+twd(v)}
@@ -397,7 +403,7 @@ function openSpot(it,preset){
   const dayOpts=`<option value="">還沒排（留在景點收藏）</option>`+DAYS.map((d,i)=>{const l=dLabel(d);return`<option value="${d}"${v.day===d?" selected":""}>Day ${i+1} · ${l.m}/${l.dd} 週${l.w}</option>`}).join("");
   sheet(`<h3 id="sh-t">${it.id?"編輯景點":"新增景點"}</h3>
     <div class="f"><label for="e-title">名稱</label><input id="e-title" required maxlength="80" value="${esc(v.title)}" placeholder="例如：淺草寺・雷門"></div>
-    <div class="two"><div class="f"><label for="e-cat">類型</label><select id="e-cat"><option value="">—</option>${opts(CATS,v.cat)}</select></div>
+    <div class="two"><div class="f"><label for="e-cat">類型</label><select id="e-cat"><option value="">—</option>${opts(CATS,catOfS(v))}</select></div>
     <div class="f"><label for="e-area">地區</label><input id="e-area" list="areaList" maxlength="30" value="${esc(v.area)}" placeholder="淺草、澀谷…"></div></div>
     <div class="two"><div class="f"><label for="e-day">哪一天</label><select id="e-day">${dayOpts}</select></div>
     <div class="f"><label for="e-time">時間</label><input id="e-time" type="time" value="${esc(v.time)}"></div></div>
@@ -415,6 +421,7 @@ function openBuy(it){
   it=it||{};
   sheet(`<h3 id="sh-t">${it.id?"編輯購物項目":"加入我的購物清單"}</h3>
     <div class="f"><label for="e-title">要買什麼</label><input id="e-title" required maxlength="80" value="${esc(it.title)}" placeholder="例如：合利他命 EX Plus"></div>
+    <div class="f"><label for="e-bcat">類別</label><select id="e-bcat">${opts(BCATS,it.id?catOfB(it):(it.cat||""))}</select></div>
     <div class="two"><div class="f"><label for="e-where">在哪買</label><input id="e-where" list="whereList" maxlength="30" value="${esc(it.where)}" placeholder="唐吉訶德…"></div>
     <div class="f"><label for="e-for">幫誰買</label><input id="e-for" list="forList" maxlength="20" value="${esc(it.forWho)}" placeholder="自己、阿嬤…"></div></div>
     <div class="two"><div class="f"><label for="e-qty">數量</label><input id="e-qty" type="number" min="1" inputmode="numeric" value="${esc(it.qty||1)}"></div>
@@ -422,7 +429,8 @@ function openBuy(it){
     <div class="f"><label for="e-note">備註</label><textarea id="e-note" rows="2" maxlength="300" placeholder="顏色、規格…">${esc(it.note)}</textarea></div>
     ${dl("whereList",items.map(i=>i.where).concat(["唐吉訶德","松本清","Bic Camera","機場免稅店","超市","藥妝店"]))}${dl("forList",items.map(i=>i.forWho))}`,
   ()=>{const t=val("#e-title");if(!t)return false;
-    save(it.id,{kind:"buy",title:t,where:val("#e-where"),forWho:val("#e-for"),qty:Math.max(1,+val("#e-qty")||1),price:Math.max(0,+val("#e-price")||0),note:val("#e-note"),done:!!it.done,by:it.by||me||"",at:it.at||Date.now()})},it.id&&(()=>remove(it.id)));
+    save(it.id,{...it,id:undefined,kind:"buy",cat:val("#e-bcat"),title:t,where:val("#e-where"),forWho:val("#e-for"),qty:Math.max(1,+val("#e-qty")||1),price:Math.max(0,+val("#e-price")||0),note:val("#e-note"),done:!!it.done,by:it.by||me||"",at:it.at||Date.now()})},it.id&&(()=>remove(it.id)));
+  if(!it.id){let touched=false;$("#e-bcat").onchange=()=>touched=true;$("#e-title").addEventListener("input",()=>{if(!touched){const g=guessB(val("#e-title"));if(g)$("#e-bcat").value=g}});const g0=guessB(it.title||"");$("#e-bcat").value=g0||"其他"}
   const tw=()=>{const p=+$("#e-price").value;$("#e-tw").textContent=p?" ≈ "+twd(p):""};$("#e-price").addEventListener("input",tw);tw();
 }
 function openLeg(it){
@@ -438,7 +446,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")$("#sheetRoot").inne
 // ---------- 社群匯入（景點與購物共用）：用程式規則整理 ----------
 const AREAS=["淺草","上野","澀谷","渋谷","新宿","銀座","台場","池袋","原宿","表參道","表参道","築地","秋葉原","東京車站","東京駅","六本木","中目黑","中目黒","吉祥寺","下北澤","下北沢","押上","晴空塔","豐洲","豊洲","日本橋","代官山","自由之丘","有樂町","丸之內","谷中","神保町","高圓寺","鎌倉","橫濱","横浜","河口湖","舞濱","迪士尼"];
 const STORES=["唐吉訶德","驚安","ドン・キホーテ","松本清","マツキヨ","Matsukiyo","Bic Camera","ビックカメラ","大國藥妝","Sundrug","札幌藥妝","鶴羽","Welcia","超市","免稅","7-11","7-Eleven","全家","Lawson","UNIQLO","GU","無印","大創","Daiso","Loft","東急Hands","Hands","3COINS","伊勢丹","三越","高島屋","PARCO","寶可夢中心","Pokemon Center","Kiddy Land","東京車站一番街","成田","羽田","百貨"];
-const CATK=[["美食",/拉麵|ラーメン|壽司|寿司|燒肉|焼肉|丼|居酒屋|食堂|餐廳|鰻|天婦羅|天ぷら|烤|串|定食|咖哩|カレー|蕎麥|烏龍|うどん|牛排|漢堡|餃子|食べ放題|吃到飽|市場/i],["咖啡甜點",/咖啡|cafe|café|カフェ|甜點|蛋糕|パフェ|麵包|パン|布丁|冰淇淋|喫茶|茶屋|甜甜圈|bakery/i],["景點",/寺|神社|塔|公園|美術館|博物館|展望|庭園|城|大道|商店街|夜景|樂園|水族館/],["購物",/百貨|outlet|藥妝|商場|購物|唐吉訶德|PARCO|LOFT|Hands/i],["體驗",/體驗|和服|浴衣|teamLab|劇場|演唱|溫泉|湯/i]];
+const CATK=[["餐廳",/拉麵|ラーメン|壽司|寿司|燒肉|焼肉|丼|居酒屋|食堂|餐廳|鰻|天婦羅|天ぷら|烤|串|定食|咖哩|カレー|蕎麥|烏龍|うどん|牛排|漢堡|餃子|食べ放題|吃到飽|市場/i],["咖啡甜點",/咖啡|cafe|café|カフェ|甜點|蛋糕|パフェ|麵包|パン|布丁|冰淇淋|喫茶|茶屋|甜甜圈|bakery/i],["景點",/寺|神社|塔|公園|美術館|博物館|展望|庭園|城|大道|商店街|夜景|樂園|水族館/],["購物",/百貨|outlet|藥妝|商場|購物|唐吉訶德|PARCO|LOFT|Hands/i],["體驗",/體驗|和服|浴衣|teamLab|劇場|演唱|溫泉|湯/i]];
 const STRIP=/^[\s -⯿⸀-⹿　-〃〈-】〔-〟️‍⃣\u{1F000}-\u{1FAFF}•·・\-–—*#＃>＞→✓✔☑️【】\[\]「」]+/u;
 const NUM=/^(?:[①-⑳]\s*|(?:No\.?|TOP)\s*\d+\s*[\.、．:：)）\-–]?\s*|(?:\d{1,2}|[一二三四五六七八九十]{1,2})\s*[\.、．:：)）\]】]\s*)/i;
 const PRICE=/(?:¥|￥|JPY)\s*([\d,，]{2,7})|([\d,，]{2,7})\s*(?:円|日圓|日幣|日元|yen)/i;
@@ -464,6 +472,18 @@ async function ocrOne(file,say){
 function splitFlat(t){t=String(t);if(t.split("\n").length>3)return t;
   return t.replace(/\s*(?=📍|✅|☑|✔|✨|⭐|🔸|🔹|▪|▶|➤|👉|・|•|【|[①-⑳]|(?<=^|[^\d.,])\d{1,2}[.、)）]\s?(?!\d))/gu,"\n").replace(/\s*(?=#[^\s#]+)/,"\n").trim()}
 const isMaps=u=>/google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(String(u||""));
+const BCATK=[["藥妝",/藥|薬|眼藥|藥膏|錠|維他命|ビタミン|合利他命|面膜|化妝|化粧|乳液|精華|防曬|日焼|卸妝|洗面|保養|口紅|睫毛|眼霜|貼布|撒隆巴斯|EVE|ロキソニン|樂敦|参天|參天|曼秀雷敦|肌研|KOSE|資生堂|DHC|Biore|蜂蜜蛋糕/i],
+ ["娃娃玩具",/娃娃|布偶|玩偶|ぬいぐるみ|公仔|フィギュア|玩具|扭蛋|ガチャ|模型|樂高|寶可夢|ポケモン|吉伊卡哇|ちいかわ|三麗鷗|サンリオ|Kitty|史努比|拉拉熊|迪士尼|吊飾|一番賞/i],
+ ["伴手禮",/伴手禮|手信|お土産|白色戀人|東京香蕉|東京ばな奈|ROYCE|薯條三兄弟|じゃがポックル|禮盒|限定/i],
+ ["零食食品",/零食|餅乾|巧克力|チョコ|糖|グミ|軟糖|洋芋片|ポテト|拉麵包|泡麵|カップ|茶|咖啡|調味|醬|味噌|米|酒|清酒|威士忌|抹茶|仙貝|せんべい|KitKat|Pocky|布丁|飲料|食品|零嘴/i],
+ ["日用品",/牙膏|牙刷|洗髮|潤髮|沐浴|洗衣|毛巾|收納|文具|筆|保溫|杯|碗|鍋|刀|衛生|暖暖包|カイロ|口罩|大創|無印|3COINS|生活/i],
+ ["服飾配件",/衣|褲|裙|外套|鞋|襪|帽|包包|錢包|圍巾|手套|UNIQLO|GU|飾品|耳環|項鍊|眼鏡/i],
+ ["電器",/電器|家電|吹風機|相機|耳機|充電|電池|電鍋|刮鬍|美容儀|Nintendo|Switch|Bic|ビック|Yodobashi/i]];
+const guessB=t=>(BCATK.find(([,re])=>re.test(t))||[""])[0];
+const catOfB=b=>BCATS.includes(b.cat)?b.cat:(guessB((b.title||"")+" "+(b.note||""))||"其他");
+const catOfS=p=>p.cat==="美食"?"餐廳":(p.cat||"");
+const CATCOL={"景點":"#2f6db5","餐廳":"#d43f2b","咖啡甜點":"#b5632f","購物":"#8a4fbf","體驗":"#1f7a8c","住宿交通":"#5b6475","藥妝":"#c2407a","零食食品":"#c47a12","娃娃玩具":"#8a4fbf","伴手禮":"#d43f2b","日用品":"#2d6a4f","服飾配件":"#1f7a8c","電器":"#2f6db5","其他":"#6b6f7d"};
+const ctag=c=>c?`<span class="tag" style="--tc:${CATCOL[c]||"#6b6f7d"}">${esc(c)}</span>`:"";
 function mapsName(url){try{const u=new URL(url);if(!/google\.|goo\.gl/.test(u.hostname))return"";const m=u.pathname.match(/\/place\/([^/]+)/);if(m)return decodeURIComponent(m[1]).replace(/\+/g," ");return u.searchParams.get("q")||""}catch(e){return""}}
 function ruleParse(k,text,url){
   const out=[];let area="",where="";const add=o=>{if(o.title&&!out.some(x=>x.title===o.title))out.push(o);return o};
@@ -504,14 +524,14 @@ function ruleParse(k,text,url){
 }
 const IMP={
   spot:{go:"整理成景點",ph:"貼文或 Google 地圖連結",noun:"地點",btn:"加入勾選的景點",
-    line:s=>`${s.cat?`<span class="tag">${esc(s.cat)}</span>`:""}${s.area?`<span class="pin">${esc(s.area)}</span>`:""}${s.hours?`<span>${esc(s.hours)}</span>`:""}${+s.price?`<span>${yen(s.price)}</span>`:""}`,
+    line:s=>`${ctag(s.cat)}${s.area?`<span class="pin">${esc(s.area)}</span>`:""}${s.hours?`<span>${esc(s.hours)}</span>`:""}${+s.price?`<span>${yen(s.price)}</span>`:""}`,
     dupOf:t=>items.some(i=>i.kind==="plan"&&i.title===t),
     rec:(s,t,u)=>({kind:"plan",title:t,cat:CATS.includes(s.cat)?s.cat:"",area:String(s.area||"").slice(0,30),address:String(s.address||"").slice(0,120),hours:String(s.hours||"").slice(0,60),price:Math.max(0,+s.price||0),tips:String(s.tips||"").slice(0,500),url:u,src:u?host(u):"",day:"",time:"",by:me||"",at:Date.now(),votes:me?[me]:[]}),
     done:n=>{spotF="open";toast(`已加入 ${n} 個景點`)}},
   buy:{go:"整理成購物清單",ph:"貼文連結（選填）",noun:"商品",btn:"加進我的購物清單",
-    line:s=>`${s.must?`<span class="tag">必買</span>`:""}${s.where?`<span class="pin">${esc(s.where)}</span>`:""}${+s.price?`<span>${yen(s.price)}（${twd(s.price)}）</span>`:""}`,
+    line:s=>`${ctag(BCATS.includes(s.cat)?s.cat:guessB(String(s.title)+" "+(s.note||""))||"其他")}${s.must?`<span class="tag">必買</span>`:""}${s.where?`<span class="pin">${esc(s.where)}</span>`:""}${+s.price?`<span>${yen(s.price)}（${twd(s.price)}）</span>`:""}`,
     dupOf:t=>items.some(i=>i.kind==="buy"&&i.by===me&&i.title===t),
-    rec:(s,t,u,box)=>({kind:"buy",title:t,where:String(s.where||"").slice(0,30),forWho:(box.querySelector(".i-for")?.value||"").trim().slice(0,20),qty:Math.max(1,Math.round(+s.qty)||1),price:Math.max(0,+s.price||0),note:String(s.note||"").slice(0,300),must:!!s.must,url:u,done:false,by:me||"",at:Date.now()}),
+    rec:(s,t,u,box)=>({kind:"buy",cat:BCATS.includes(s.cat)?s.cat:(guessB(t+" "+(s.note||""))||"其他"),title:t,where:String(s.where||"").slice(0,30),forWho:(box.querySelector(".i-for")?.value||"").trim().slice(0,20),qty:Math.max(1,Math.round(+s.qty)||1),price:Math.max(0,+s.price||0),note:String(s.note||"").slice(0,300),must:!!s.must,url:u,done:false,by:me||"",at:Date.now()}),
     done:n=>{shopS="me";toast(`已加入 ${n} 項到你的清單`)}}
 };
 IMP.plan={...IMP.spot,btn:()=>{const l=dLabel(day);return `加入 ${l.m}/${l.dd}（Day ${DAYS.indexOf(day)+1}）`},
@@ -526,7 +546,7 @@ document.querySelectorAll("[data-imp]").forEach(box=>{
   async function aiRun(text,imgs){
     out.innerHTML=`<p class="sub">AI 正在看${imgs.length?"截圖":"貼文"}、挑出重點…（約 5–20 秒）</p>`;
     const r=await call("ai",{kind:k==="plan"?"spot":k,text,url,images:imgs});
-    found=(r.items||[]).map(x=>k==="buy"?{title:String(x.title),where:String(x.where||""),price:+x.price||0,qty:+x.qty||1,note:String(x.note||""),must:!!x.must}:{title:String(x.title),cat:CATS.includes(x.cat)?x.cat:"",area:String(x.area||""),address:String(x.address||""),hours:String(x.hours||""),price:+x.price||0,tips:String(x.tips||"")});
+    found=(r.items||[]).map(x=>k==="buy"?{title:String(x.title),cat:String(x.cat||""),where:String(x.where||""),price:+x.price||0,qty:+x.qty||1,note:String(x.note||""),must:!!x.must}:{title:String(x.title),cat:CATS.includes(x.cat)?x.cat:"",area:String(x.area||""),address:String(x.address||""),hours:String(x.hours||""),price:+x.price||0,tips:String(x.tips||"")});
     if(!found.length){out.innerHTML=`<p class="sub">AI 沒有在內容裡找到具體的${C.noun}。</p>`;return}
     show(false);out.insertAdjacentHTML("afterbegin",`<p class="sub">由 AI 判斷整理，加入前可以修改名稱。</p>`);
   }
@@ -593,6 +613,7 @@ document.addEventListener("click",e=>{
   else if(d.c!==undefined&&t.parentElement.id==="spotCat"){spotC=d.c;render()}
   else if(d.f&&t.parentElement.id==="shopFilter"){shopF=d.f;render()}
   else if(d.s){shopS=d.s;render()}
+  else if(d.g&&t.parentElement.id==="shopGroup"){shopG=d.g;render()}
   else if(d.add&&!me)pickMe();
   else if(d.add==="shop")openBuy();
   else if(d.add==="plan")openSpot(null,{day});
