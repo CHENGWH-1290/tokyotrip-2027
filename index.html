@@ -356,9 +356,11 @@ $("#fx-y").addEventListener("input",fx);
 let rT;$("#fx-r").addEventListener("input",e=>{clearTimeout(rT);const v=+e.target.value;if(!(v>0&&v<1))return;rT=setTimeout(()=>{saveMeta({rate:v,rateNote:"家人自訂"});},800)});
 
 // ---------- 連線設定（連結格式：頁面網址#api=Apps Script 網址&key=KEY） ----------
-let API="",KEY="",aiOn=false;
+let API="",KEY="",aiOn=false,scrapeOn=false;
 function readLink(href){try{const h=new URL(href).hash.slice(1);const p=new URLSearchParams(h);const a=p.get("api"),k=p.get("key");if(a&&/^https:\/\/script\.google(usercontent)?\.com\//.test(a)&&k)return{a,k}}catch(e){}return null}
-{const got=readLink(location.href);if(got){API=got.a;KEY=got.k;try{localStorage.setItem("trip-api",API);localStorage.setItem("trip-key",KEY)}catch(e){}history.replaceState(null,"",location.pathname+location.search)}
+let pendingShare="";try{pendingShare=(new URLSearchParams(location.search).get("share")||"").slice(0,4000)}catch(e){}
+{const got=readLink(location.href);if(got){API=got.a;KEY=got.k;try{localStorage.setItem("trip-api",API);localStorage.setItem("trip-key",KEY)}catch(e){}}
+ if(got||pendingShare)history.replaceState(null,"",location.pathname);if(got){}
  else{try{API=localStorage.getItem("trip-api")||"";KEY=localStorage.getItem("trip-key")||""}catch(e){}}}
 async function call(action,params){
   if(!API)throw new Error("offline");
@@ -543,10 +545,11 @@ document.querySelectorAll("[data-imp]").forEach(box=>{
     <p class="sub ai-hint hide" style="margin:0 0 8px">已開啟 AI 整理：會看懂截圖和貼文，只挑出真正推薦的${C.noun}。</p><div class="improw"><label class="file">＋ 上傳截圖<input class="i-file" type="file" accept="image/*" multiple></label><span class="sub i-files"></span><button type="button" class="go i-go">${esc(C.go)}</button></div>
     <div class="res i-out" aria-live="polite"></div>`);
   const q=s=>box.querySelector(s),out=q(".i-out"),b=q(".i-go");
+  const mapAI=x=>k==="buy"?{title:String(x.title),cat:String(x.cat||""),where:String(x.where||""),price:+x.price||0,qty:+x.qty||1,note:String(x.note||""),must:!!x.must}:{title:String(x.title),cat:CATS.includes(x.cat)?x.cat:"",area:String(x.area||""),address:String(x.address||""),hours:String(x.hours||""),price:+x.price||0,tips:String(x.tips||"")};
   async function aiRun(text,imgs){
     out.innerHTML=`<p class="sub">AI 正在看${imgs.length?"截圖":"貼文"}、挑出重點…（約 5–20 秒）</p>`;
     const r=await call("ai",{kind:k==="plan"?"spot":k,text,url,images:imgs});
-    found=(r.items||[]).map(x=>k==="buy"?{title:String(x.title),cat:String(x.cat||""),where:String(x.where||""),price:+x.price||0,qty:+x.qty||1,note:String(x.note||""),must:!!x.must}:{title:String(x.title),cat:CATS.includes(x.cat)?x.cat:"",area:String(x.area||""),address:String(x.address||""),hours:String(x.hours||""),price:+x.price||0,tips:String(x.tips||"")});
+    found=(r.items||[]).map(mapAI);
     if(!found.length){out.innerHTML=`<p class="sub">AI 沒有在內容裡找到具體的${C.noun}。</p>`;return}
     show(false);out.insertAdjacentHTML("afterbegin",`<p class="sub">由 AI 判斷整理，加入前可以修改名稱。</p>`);
   }
@@ -567,8 +570,31 @@ document.querySelectorAll("[data-imp]").forEach(box=>{
   });
   b.onclick=async()=>{url=q(".i-url").value.trim();let text=q(".i-text").value;
     if(!url&&!text.trim()){out.innerHTML=`<p class="sub">請先貼上連結、貼文文字或截圖。</p>`;return}
-    let note="";
+    let note="",blockedSocial=false;const hint=text.replace(/https?:\/\/\S+/g,"").trim();
     {const m=url.match(/https?:\/\/[^\s，,]+/);if(m)url=m[0];else if(url)url="https://"+url.replace(/^\w+:\/\//,"")}
+    // IG／小紅書／TikTok：用 Apify 讀取完整內文與圖片（像 Yaay 一樣），再交給 AI 判斷重點
+    if(url&&scrapeOn&&/instagram\.com|xiaohongshu\.com|xhslink\.|tiktok\.com/i.test(url)){
+      b.disabled=true;b.textContent="讀取中…";const site=host(url)||"貼文";
+      out.innerHTML=`<p class="sub">正在讀取${esc(site)}的完整內文和圖片…（約 15–60 秒）</p>`;
+      try{
+        let r=await call("scrape",{url});let tries=0;
+        while(!r.done&&tries++<5){out.innerHTML=`<p class="sub">還在讀取${esc(site)}…（第 ${tries} 次確認）</p>`;r=await call("scrapeStatus",{platform:r.platform,runId:r.runId,datasetId:r.datasetId})}
+        const post=r.done&&r.post;
+        if(post&&(post.text||post.images.length)){
+          if(!q(".i-text").value.trim())q(".i-text").value=post.text.slice(0,3000);
+          const full=[hint,post.text,post.place?"地點標記："+post.place:""].filter(Boolean).join("\n");
+          if(aiOn){out.innerHTML=`<p class="sub">讀到了！AI 正在看內文和 ${post.images.length} 張圖片、挑出重點…</p>`;
+            const a=await call("aiPost",{kind:k==="plan"?"spot":k,url,text:full,imageUrls:post.images});
+            found=(a.items||[]).map(mapAI);b.disabled=false;b.textContent=C.go;
+            if(found.length){show(false);out.insertAdjacentHTML("afterbegin",`<p class="sub">已讀取${esc(site)}貼文全文和 ${post.images.length} 張圖片，由 AI 整理。</p>`);return}
+            out.innerHTML=`<p class="sub">讀到貼文了，但 AI 沒在裡面找到具體的${C.noun}。內文已放進下面的框，可以自己看看。</p>`;return}
+          text=full;url=url;b.disabled=false;b.textContent=C.go;
+          found=ruleParse(k,splitFlat(text),"");if(found.length){show(true);return}
+          out.innerHTML=`<p class="sub">讀到貼文了，內文已放進下面的框，但沒整理出${C.noun}。</p>`;return}
+        note=`${site}讀取服務這次沒讀到內容${r.error?"（"+r.error+"）":""}，改用其他方式試試。`;
+      }catch(err){note="讀取服務暫時不能用（"+String(err.message||err).slice(0,50)+"），改用其他方式試試。"}
+      b.disabled=false;b.textContent=C.go;
+    }
     if(url&&!mapsName(url)){
       b.disabled=true;b.textContent="讀取連結中…";out.innerHTML=`<p class="sub">正在讀取連結內容…</p>`;
       try{const r=await call("link",{url});
@@ -582,11 +608,22 @@ document.querySelectorAll("[data-imp]").forEach(box=>{
           const extra=text.trim()?ruleParse(k,text,""):[];
           found=[k==="buy"?{title:name,where:"",price:0,qty:1,note:addr}:{title:name,cat:(CATK.find(([,re])=>re.test(name))||[""])[0],area:AREAS.find(a=>(name+addr).includes(a))||"",address:addr,price:0,tips:""}].concat(extra.filter(x=>x.title!==name));
           url=fu;show(true);return}
-        const got=[r.desc,r.text].filter(x=>x&&x.length>8&&!/^(log ?in|sign ?up|登入|登录|instagram|threads)/i.test(x.trim())).join("\n");
+        const WALL=/歡迎回到\s*Instagram|登入以查看|登入即可|Log ?in to see|Welcome back to Instagram|Sign up to see|Log into Facebook|請先登入|登录后|立即登录/i;
+        const got=r.blocked?"":[r.desc,r.text].filter(x=>x&&x.length>8&&!WALL.test(x)&&!/^(log ?in|sign ?up|登入|登录|instagram|threads)/i.test(x.trim())).join("\n");
         if(got){text=(text.trim()?text+"\n":"")+splitFlat(got);if(!q(".i-text").value.trim())q(".i-text").value=splitFlat(got).slice(0,3000)}
-        else if(!mapsName(r.finalUrl))note=/instagram|threads|facebook|xiaohongshu|xhslink|tiktok|douyin/i.test(r.finalUrl)?"這則貼文需要登入才看得到，讀不到內容。請把貼文文字複製貼上，或用截圖辨識。":"這個連結讀不到內容，請把文字貼上或用截圖辨識。";
+        else if(!mapsName(r.finalUrl)){blockedSocial=/instagram|threads|facebook|xiaohongshu|xhslink|tiktok|douyin/i.test(r.finalUrl);note=blockedSocial?`${host(r.finalUrl)||"這個網站"}擋住了外部讀取（要登入才看得到），所以讀不到貼文。請改按「上傳截圖」傳貼文截圖${aiOn?"，AI 會直接看圖整理":""}；或在 App 裡長按貼文文字複製，貼到下面的框裡。`:"這個連結讀不到內容，請把文字貼上或用截圖辨識。"}
       }catch(e){note=String(e&&e.message)==="offline"?"還沒連上旅行資料，不能讀連結。":"讀取連結失敗，請把文字貼上或用截圖辨識。"}
       b.disabled=false;b.textContent=C.go;
+      if(blockedSocial&&aiOn){
+        b.disabled=true;out.innerHTML=`<p class="sub">${esc(host(url)||"這個網站")}擋住了外部讀取，改請 Gemini 用 Google 搜尋找這則貼文…（約 10–40 秒）</p>`;
+        try{const w=await call("ai",{kind:k==="plan"?"spot":k,url,text:hint,web:true});
+          if(w&&w.found&&(w.items||[]).length){found=w.items.map(mapAI);b.disabled=false;show(false);
+            out.insertAdjacentHTML("afterbegin",`<p class="sub">Gemini 透過 Google 找到這則貼文並整理，加入前請確認一下是不是你看到的那篇。</p>`);return}
+          note+=" Gemini 也找不到這則貼文的內容。"}
+        catch(err){note+=" （Gemini 讀取失敗："+String(err.message||err).slice(0,40)+"）"}
+        b.disabled=false;
+        if(hint.length<40){out.innerHTML=`<p class="sub">${esc(note.trim())}</p>`;return}
+      }
     }
     if(aiOn&&text.trim()){b.disabled=true;try{await aiRun(text,[]);if(note)out.insertAdjacentHTML("afterbegin",`<p class="sub">${esc(note)}</p>`);b.disabled=false;return}catch(err){note="AI 暫時不能用，改用規則整理。"}b.disabled=false}
     found=ruleParse(k,text,url);
@@ -640,14 +677,51 @@ function pickMe(){
   ()=>{const n=val("#e-me");if(!n)return false;setMe(n)});
   document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{setMe(b.dataset.pick);$("#sheetRoot").innerHTML=""});
 }
-function setMe(n){me=n.slice(0,12);try{localStorage.setItem("tokyo-trip-me",me)}catch(e){}if(!(meta.people||[]).includes(me)){meta.people=[...(meta.people||[]),me];call("person",{name:me}).catch(()=>{})}render()}
+function setMe(n){me=n.slice(0,12);try{localStorage.setItem("tokyo-trip-me",me)}catch(e){}if(!(meta.people||[]).includes(me)){meta.people=[...(meta.people||[]),me];call("person",{name:me}).catch(()=>{})}render();setTimeout(handleShare,300)}
+
+// ---------- 從 iPhone 分享選單送進來的內容（捷徑開啟 ?share=…） ----------
+function handleShare(){
+  if(!pendingShare||!API||!me||$("#sheetRoot").innerHTML)return;
+  const sh=pendingShare;const prev=sh.length>140?sh.slice(0,140)+"…":sh;
+  sheet(`<h3 id="sh-t">收到分享的內容</h3><p class="note" style="margin:-4px 0 12px;color:var(--mute)">${esc(prev)}</p>
+    <p class="sub" style="margin:0 0 8px">要整理到哪裡？</p>
+    <div class="chips" style="justify-content:flex-start;margin-bottom:10px"><button type="button" class="chip" data-dest="spot">景點收藏</button><button type="button" class="chip" data-dest="buy">我的購物清單</button></div>
+    <p class="sub" style="margin:0 0 6px">或直接排進某一天：</p>
+    <div class="chips" style="justify-content:flex-start;margin-bottom:6px">${DAYS.map((d,i)=>{const l=dLabel(d);return `<button type="button" class="chip" data-dest="plan" data-d="${d}">Day ${i+1} · ${l.m}/${l.dd}</button>`}).join("")}</div>`,()=>false);
+  $(".sheet .pri")&&$(".sheet .pri").remove();
+  document.querySelectorAll("[data-dest]").forEach(btn=>btn.onclick=()=>{
+    const dest=btn.dataset.dest;pendingShare="";$("#sheetRoot").innerHTML="";
+    if(dest==="plan")day=btn.dataset.d;view=dest==="buy"?"shop":dest==="spot"?"spots":"plan";render();
+    const box=document.querySelector(`[data-imp="${dest}"]`);if(!box)return;if(box.tagName==="DETAILS")box.open=true;
+    const m=sh.match(/https?:\/\/[^\s，,。！!）)」]+/);box.querySelector(".i-url").value=m?m[0]:"";box.querySelector(".i-text").value=sh.replace(/https?:\/\/[^\s，,。！!）)」]+/g,"").replace(/[，,]?\s*(复制本条信息|複製本條信息|复制这条信息|打开【?小红书|打開【?小紅書|快来|快來).*$/,"").replace(/[，,\s]+$/,"").trim();
+    box.scrollIntoView({behavior:"smooth",block:"start"});box.querySelector(".i-go").click();
+  });
+}
+const scBtn=null&&(()=>{
+  if(!API){$("#shareMsg").textContent="要先連上資料";return}
+  const pre=location.origin+location.pathname+"?share=",post="#api="+encodeURIComponent(API)+"&key="+encodeURIComponent(KEY);
+  sheet(`<h3 id="sh-t">設定 iPhone 分享捷徑</h3>
+    <p class="sub" style="margin:-6px 0 10px">設定一次後，在 IG、小紅書、Threads 按「分享」就能直接送進來。每支 iPhone 各設定一次。</p>
+    <ol class="note" style="padding-left:20px;margin:0 0 12px;line-height:1.7">
+      <li>打開「捷徑」App → 右上 ＋，名稱取「加到東京旅行」。</li>
+      <li>點下方 ⓘ → 開啟「在分享表單中顯示」。回到上方，把「接收」改成只勾「URL」和「文字」。</li>
+      <li>加入動作「URL 編碼」，輸入選「捷徑輸入」。</li>
+      <li>加入動作「文字」：先貼上「前段」→ 點鍵盤上方的變數選「URL 編碼的文字」→ 再貼上「後段」。</li>
+      <li>加入動作「打開 URL」，輸入選上一步的「文字」。按完成。</li>
+    </ol>
+    <div class="f"><label>前段</label><input readonly id="sc-pre" value="${esc(pre)}"></div><button type="button" class="ghost" data-copy="sc-pre">複製前段</button>
+    <div class="f" style="margin-top:12px"><label>後段（含你們的資料位置，不要外流）</label><input readonly id="sc-post" value="${esc(post)}"></div><button type="button" class="ghost" data-copy="sc-post">複製後段</button>
+    <p class="sub" style="margin:12px 0 0">之後在 IG 按「分享 → 更多」或小紅書按「分享 → 更多」，往下找到「加到東京旅行」。</p>`,()=>false);
+  $(".sheet .pri")&&$(".sheet .pri").remove();
+  document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{const v=$("#"+b.dataset.copy).value;try{await navigator.clipboard.writeText(v);b.textContent="已複製"}catch(e){$("#"+b.dataset.copy).select()}});
+});
 
 // ---------- 同步 ----------
 let first=true,busy=false;
 async function refresh(){
   if(busy)return;busy=true;
-  try{const r=await call("all");items=r.items||[];meta=r.meta||{};rev=r.rev;aiOn=!!r.ai;document.querySelectorAll(".ai-hint").forEach(x=>x.classList.toggle("hide",!aiOn));setStatus("已同步 · 約每 10 秒自動更新");render();
-    if(first){first=false;if(!me)pickMe()}}
+  try{const r=await call("all");items=r.items||[];meta=r.meta||{};rev=r.rev;aiOn=!!r.ai;scrapeOn=!!r.scrape;document.querySelectorAll(".ai-hint").forEach(x=>x.classList.toggle("hide",!aiOn));setStatus("已同步 · 約每 10 秒自動更新");render();
+    if(first){first=false;if(!me)pickMe();else handleShare()}}
   catch(e){const m=String(e&&e.message||"");if(m==="offline"){setStatus("",0);$("#connect").classList.remove("hide");if(first){first=false;render()}}else setStatus("連不上試算表："+(/Failed to fetch|NetworkError|Load failed/i.test(m)?"連線被擋下，通常是部署的存取權不是「所有人」，或網址不是 /exec 結尾":m.slice(0,90)),1)}
   busy=false;
 }
